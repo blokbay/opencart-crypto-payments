@@ -20,7 +20,8 @@ Languages: English, Italian, Arabic, Turkish, Russian (folders en-gb, it-it, ar,
 1. Open a free account on https://blokbay.com, add your wallet, then open "Payments from your site".
 2. Extensions > Installer: upload the zip (OpenCart 4: then click Install next to "Blokbay crypto payments").
 3. Extensions > Extensions > Payments: install "Blokbay crypto payments" and edit it.
-4. Paste the secret API key (sk_live_...), the webhook signing secret (whsec_...) and, optionally, the account (pk_live_...).
+4. Click **Connect with Blokbay**: sign in to Blokbay, confirm your wallet and come back; keys, webhook and method are set up for you (or start with just a wallet address and an email). Done. To set the keys by hand instead, in Advanced settings:
+   paste the secret API key (sk_live_...), the webhook signing secret (whsec_...) and, optionally, the account (pk_live_...).
    Choose the order statuses (defaults: Pending while waiting, Processing when paid, Expired when the payment expires) and enable it.
 5. In the Blokbay dashboard set the webhook URL shown in the settings and send the test event (the shop answers "pong"):
    - OpenCart 4: `https://YOUR-SHOP/index.php?route=extension/blokbay/payment/blokbay.webhook`
@@ -46,5 +47,6 @@ Monete e reti: USDT e USDC su Ethereum, BNB Smart Chain, Arbitrum, Polygon e Sol
 SOL su Solana; Bitcoin. Il cliente paga con il wallet collegato, oppure con indirizzo e QR code da qualsiasi wallet o exchange.
 
 ## Changelog
+- 1.3.0: "Connect with Blokbay" in one click (sign in, confirm the wallet, keys and webhook set up for you, method enabled), wallet-only start with an email, status panel (keys, wallet, payment notifications, last payment), only the coins the account can receive at checkout, help for who has no wallet. Saved keys keep working.
 - 1.2.0: updated texts (USDT, USDC, ETH, BTC and SOL; payment from a wallet or an exchange). No change to how the extension works.
 - 1.1.0: order currencies USD, EUR, GBP, CHF, JPY, CAD, AUD, SGD, HKD and AED.

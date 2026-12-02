@@ -12,8 +12,10 @@ class ControllerExtensionPaymentBlokbay extends Controller {
 	public function index() {
 		$this->load->language('extension/payment/blokbay');
 
-		$data['text_title'] = $this->language->get('text_title');
-		$data['text_instruction'] = $this->language->get('text_instruction');
+		$this->load->model('extension/payment/blokbay');
+
+		$data['text_title'] = $this->model_extension_payment_blokbay->onlyMyCoins($this->language->get('text_title'));
+		$data['text_instruction'] = $this->model_extension_payment_blokbay->onlyMyCoins($this->language->get('text_instruction'));
 		$data['button_confirm'] = $this->language->get('button_confirm');
 		$data['text_loading'] = $this->language->get('text_loading');
 
@@ -143,8 +145,10 @@ class ControllerExtensionPaymentBlokbay extends Controller {
 				$code = 400;
 				$msg = 'other account';
 			} elseif ($ev['type'] === 'ping') {
+				$this->webhookSeen();
 				$msg = 'pong';
 			} elseif (isset($ev['data']) && is_array($ev['data'])) {
+				$this->webhookSeen();
 				$this->load->model('extension/payment/blokbay');
 
 				$msg = $this->model_extension_payment_blokbay->apply($ev['data']);
@@ -162,6 +166,14 @@ class ControllerExtensionPaymentBlokbay extends Controller {
 	 * Same key for the same attempt (double click, network retry), never shared with another shop on the same Blokbay account
 	 * or with an older order that had the same number (store reinstalled): shop hash + order id + order date + amount + attempt.
 	 */
+	/**
+	 * Remembers that a signed event arrived (status panel of the settings page).
+	 */
+	private function webhookSeen() {
+		$this->db->query("DELETE FROM `" . DB_PREFIX . "setting` WHERE `store_id` = '0' AND `code` = 'blokbay_connect' AND `key` = 'blokbay_connect_webhook_seen'");
+		$this->db->query("INSERT INTO `" . DB_PREFIX . "setting` SET `store_id` = '0', `code` = 'blokbay_connect', `key` = 'blokbay_connect_webhook_seen', `value` = '" . (int)time() . "', `serialized` = '0'");
+	}
+
 	private function idempotencyKey(array $order_info, $amount, $attempt, $currency = 'USD') {
 		$shop = substr(hash('sha256', (defined('HTTP_SERVER') ? HTTP_SERVER : '') . '|' . DB_DATABASE . '|' . DB_PREFIX), 0, 10);
 

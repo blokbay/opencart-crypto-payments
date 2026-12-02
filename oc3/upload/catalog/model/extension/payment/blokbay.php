@@ -18,10 +18,21 @@ class ModelExtensionPaymentBlokbay extends Model {
 
 		return array(
 			'code'       => 'blokbay',
-			'title'      => $this->language->get('text_title'),
+			'title'      => $this->onlyMyCoins($this->language->get('text_title')),
 			'terms'      => '',
 			'sort_order' => $this->config->get('payment_blokbay_sort_order')
 		);
+	}
+
+	/**
+	 * Text with only the coins the Blokbay account can receive (saved by the status panel of the settings page).
+	 */
+	public function onlyMyCoins($text) {
+		require_once DIR_SYSTEM . 'library/blokbay/blokbay_connect.php';
+
+		$coins = json_decode((string)$this->config->get('blokbay_connect_coins'), true);
+
+		return BlokbayConnect::onlyMyCoins($text, is_array($coins) ? $coins : array());
 	}
 
 	public function api() {

@@ -64,6 +64,10 @@ class ControllerExtensionPaymentBlokbay extends Controller {
 			}
 		}
 
+		$connect = $this->connector();
+		$data['blokbay_connect'] = $this->connectHtml($connect);
+		list($data['text_advanced'], $data['text_advanced_note']) = $connect->advanced();
+
 		$this->load->model('localisation/order_status');
 
 		$data['order_statuses'] = $this->model_localisation_order_status->getOrderStatuses();
@@ -97,6 +101,170 @@ class ControllerExtensionPaymentBlokbay extends Controller {
 		return !$this->error;
 	}
 
+	/**
+	 * One-click connection helper (system/library/blokbay/blokbay_connect.php, copy of plugins/php-shared) in the admin language.
+	 */
+	private function connector() {
+		require_once DIR_SYSTEM . 'library/blokbay/blokbay_connect.php';
+
+		return new BlokbayConnect((string)$this->config->get('payment_blokbay_api_base'), (string)$this->language->get('code'));
+	}
+
+	private function link($method, $args = '') {
+		return str_replace('&amp;', '&', $this->url->link('extension/payment/blokbay' . ($method !== '' ? '/' . $method : ''), 'user_token=' . $this->session->data['user_token'] . $args, true));
+	}
+
+	private function siteUrl() {
+		return rtrim(HTTPS_CATALOG, '/');
+	}
+
+	private function webhookUrl() {
+		return HTTPS_CATALOG . 'index.php?route=extension/payment/blokbay/webhook';
+	}
+
+	/**
+	 * Settings of the connection, kept under their own code so that saving the form does not remove them.
+	 */
+	private function setValue($code, $key, $value) {
+		$this->db->query("DELETE FROM `" . DB_PREFIX . "setting` WHERE `store_id` = '0' AND `code` = '" . $this->db->escape($code) . "' AND `key` = '" . $this->db->escape($key) . "'");
+		$this->db->query("INSERT INTO `" . DB_PREFIX . "setting` SET `store_id` = '0', `code` = '" . $this->db->escape($code) . "', `key` = '" . $this->db->escape($key) . "', `value` = '" . $this->db->escape($value) . "', `serialized` = '0'");
+	}
+
+	private function saveKeys(array $keys, $via) {
+		foreach (array('secret_key', 'public_key', 'webhook_secret') as $name) {
+			$this->setValue('payment_blokbay', 'payment_blokbay_' . $name, $keys[$name]);
+		}
+		$this->setValue('payment_blokbay', 'payment_blokbay_status', '1');
+		$this->setValue('blokbay_connect', 'blokbay_connect_connected', (string)json_encode(array('email' => $keys['email'], 'via' => $via, 'time' => time())));
+		$this->setValue('blokbay_connect', 'blokbay_connect_webhook_seen', '');
+	}
+
+	private function back($result) {
+		$this->response->redirect($this->link('', '&blokbay_connect=' . $result));
+	}
+
+	/**
+	 * Server switch of the connection, kept 6 hours when on and 15 minutes when off or unreachable.
+	 */
+	private function connectStatus($connect) {
+		$cached = json_decode((string)$this->config->get('blokbay_connect_status'), true);
+
+		if (is_array($cached) && isset($cached['base'], $cached['t']) && $cached['base'] === $connect->base() && (int)$cached['t'] > time() - (!empty($cached['connect']) ? 21600 : 900)) {
+			return $cached;
+		}
+
+		$status = $connect->status() + array('base' => $connect->base(), 't' => time());
+		$this->setValue('blokbay_connect', 'blokbay_connect_status', (string)json_encode($status));
+
+		return $status;
+	}
+
+	private function connectHtml($connect) {
+		$status = $this->connectStatus($connect);
+		$sk = (string)$this->config->get('payment_blokbay_secret_key');
+		$start = $this->link('connect');
+		$html = '';
+
+		if ($sk !== '') {
+			$acc = $connect->account($sk);
+
+			if (isset($acc['_code']) && (int)$acc['_code'] === 200) {
+				$this->setValue('blokbay_connect', 'blokbay_connect_coins', (string)json_encode(BlokbayConnect::coins($acc)));
+			}
+
+			$port = (int)parse_url(HTTPS_CATALOG, PHP_URL_PORT);
+			$host = (string)parse_url(HTTPS_CATALOG, PHP_URL_HOST) . ($port ? ':' . $port : '');
+			$html .= $connect->statusPanel($acc, (int)$this->config->get('blokbay_connect_webhook_seen'), $host, !empty($status['connect']) ? $start : $connect->base() . '/dashboard/gateway#keys');
+		}
+
+		$info = json_decode((string)$this->config->get('blokbay_connect_connected'), true);
+		$result = isset($this->request->get['blokbay_connect']) ? (string)$this->request->get['blokbay_connect'] : '';
+
+		return $html . $connect->box($sk !== '', is_array($info) && !empty($info['email']) ? (string)$info['email'] : '', $status, $start, array(
+			'action' => $this->link('express'),
+			'fields' => '',
+			'email'  => (string)$this->config->get('config_email')
+		), preg_match('/^[a-z_]{1,20}$/', $result) ? $result : '');
+	}
+
+	/**
+	 * "Connect with Blokbay": state and PKCE verifier in the session, then the Blokbay connect page.
+	 */
+	public function connect() {
+		$connect = $this->connector();
+
+		if (!$this->user->hasPermission('modify', 'extension/payment/blokbay')) {
+			$this->back('failed');
+		}
+
+		$state = BlokbayConnect::newState();
+		$this->session->data['blokbay_connect_state'] = $state;
+
+		$this->response->redirect($connect->connectUrl(array(
+			'site'     => $this->siteUrl(),
+			'return'   => $this->link('callback'),
+			'webhook'  => $this->webhookUrl(),
+			'platform' => 'opencart',
+			'state'    => $state['state'],
+			'verifier' => $state['verifier']
+		)));
+	}
+
+	/**
+	 * Return from Blokbay: state checked, code exchanged for the keys.
+	 */
+	public function callback() {
+		$connect = $this->connector();
+		$saved = isset($this->session->data['blokbay_connect_state']) ? $this->session->data['blokbay_connect_state'] : null;
+		unset($this->session->data['blokbay_connect_state']);
+
+		if (!$this->user->hasPermission('modify', 'extension/payment/blokbay')) {
+			$saved = null;
+		}
+
+		$get = $this->request->get;
+		$check = BlokbayConnect::checkReturn($saved, isset($get['state']) ? (string)$get['state'] : '', isset($get['code']) ? (string)$get['code'] : '', isset($get['error']) ? (string)$get['error'] : '');
+
+		if ($check !== 'ok') {
+			$this->back($check);
+		}
+
+		$res = $connect->token((string)$get['code'], (string)$saved['verifier']);
+
+		if (empty($res['secret_key'])) {
+			$this->back('failed');
+		}
+
+		$this->saveKeys($res, 'connect');
+		$this->back('connected');
+	}
+
+	/**
+	 * Wallet-only start: new Blokbay account for the email and the wallet.
+	 */
+	public function express() {
+		$connect = $this->connector();
+
+		if (!$this->user->hasPermission('modify', 'extension/payment/blokbay') || $this->request->server['REQUEST_METHOD'] !== 'POST') {
+			$this->back('failed');
+		}
+
+		$res = $connect->express(array(
+			'site'     => $this->siteUrl(),
+			'email'    => isset($this->request->post['blokbay_email']) ? (string)$this->request->post['blokbay_email'] : '',
+			'wallet'   => isset($this->request->post['blokbay_wallet']) ? (string)$this->request->post['blokbay_wallet'] : '',
+			'platform' => 'opencart',
+			'webhook'  => $this->webhookUrl()
+		));
+
+		if (empty($res['secret_key'])) {
+			$this->back(isset($res['error']) ? (string)$res['error'] : 'failed');
+		}
+
+		$this->saveKeys($res, 'express');
+		$this->back('activated');
+	}
+
 	public function install() {
 		$this->db->query("CREATE TABLE IF NOT EXISTS `" . DB_PREFIX . "blokbay_payment` (
 			`id` INT(11) NOT NULL AUTO_INCREMENT,
@@ -114,5 +282,8 @@ class ControllerExtensionPaymentBlokbay extends Controller {
 
 	public function uninstall() {
 		// The table stays: it links existing orders to their Blokbay payments.
+		$this->load->model('setting/setting');
+
+		$this->model_setting_setting->deleteSetting('blokbay_connect');
 	}
 }

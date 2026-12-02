@@ -26,15 +26,26 @@ class Blokbay extends \Opencart\System\Engine\Model {
 
 		$option_data['blokbay'] = [
 			'code' => 'blokbay.blokbay',
-			'name' => $this->language->get('text_title')
+			'name' => $this->onlyMyCoins($this->language->get('text_title'))
 		];
 
 		return [
 			'code'       => 'blokbay',
-			'name'       => $this->language->get('text_title'),
+			'name'       => $this->onlyMyCoins($this->language->get('text_title')),
 			'option'     => $option_data,
 			'sort_order' => $this->config->get('payment_blokbay_sort_order')
 		];
+	}
+
+	/**
+	 * Text with only the coins the Blokbay account can receive (saved by the status panel of the settings page).
+	 */
+	public function onlyMyCoins(string $text): string {
+		require_once DIR_EXTENSION . 'blokbay/system/library/blokbay_connect.php';
+
+		$coins = json_decode((string)$this->config->get('blokbay_connect_coins'), true);
+
+		return \BlokbayConnect::onlyMyCoins($text, is_array($coins) ? $coins : []);
 	}
 
 	public function api(): \BlokbayApi {
