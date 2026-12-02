@@ -38,6 +38,14 @@ The method appears when the currency selected by the customer is USD, EUR, GBP, 
 
 ---
 
+## Test mode
+
+In the Blokbay dashboard ([Payments on your site](https://blokbay.com/dashboard/gateway)) turn on Test mode. It is off by default and turns off on its own after 24 hours. While it is on, the payments your site creates are test payments: the payment page says TEST, shows no address or QR code and has a "Simulate payment" button, which sends your site the usual payment.paid webhook with "test": true. No money moves and no fee is charged.
+
+Warning: while test mode is on, real orders on your site can also be marked as paid without any payment. Turn it off before you go back to real sales.
+
+A real payment of 1 USD with USDC on Polygon or Base also stays available, for a few cents of network fee.
+
 ## Italiano
 Accetta USDT, USDC, ETH, BTC e SOL nel tuo negozio OpenCart: il cliente paga sulla pagina di pagamento di Blokbay e i fondi vanno direttamente
 nel tuo wallet, senza custodia. L'1% del prezzo pagato è trattenuto in automatico, nessun costo fisso. Installazione: Estensioni > Installatore
